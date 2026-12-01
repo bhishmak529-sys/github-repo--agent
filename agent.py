@@ -13,11 +13,11 @@ from google import genai
 
 load_dotenv()
 
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
-SENDER_EMAIL = os.getenv("SENDER_EMAIL")
-APP_PASSWORD = os.getenv("APP_PASSWORD")
-RECEIVER_EMAIL = os.getenv("RECEIVER_EMAIL")
-GITHUB_TOKEN = os.getenv("GITHUB_TOKEN")
+GEMINI_API_KEY = (os.getenv("GEMINI_API_KEY") or "").strip()
+SENDER_EMAIL = (os.getenv("SENDER_EMAIL") or "").strip()
+APP_PASSWORD = (os.getenv("APP_PASSWORD") or "").replace(" ", "").strip()
+RECEIVER_EMAIL = (os.getenv("RECEIVER_EMAIL") or "").strip()
+GITHUB_TOKEN = (os.getenv("GITHUB_TOKEN") or "").strip()
 
 SEEN_FILE = "seen_repos.json"
 client = genai.Client(api_key=GEMINI_API_KEY)
