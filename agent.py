@@ -1,6 +1,7 @@
 import json
 import os
 import smtplib
+import sys
 import time
 from datetime import datetime, timedelta
 from email.mime.multipart import MIMEMultipart
@@ -11,16 +12,40 @@ import requests
 from dotenv import load_dotenv
 from google import genai
 
+sys.stdout.reconfigure(line_buffering=True)
 load_dotenv()
 
-GEMINI_API_KEY = (os.getenv("GEMINI_API_KEY") or "").strip()
-SENDER_EMAIL = (os.getenv("SENDER_EMAIL") or "").strip()
-APP_PASSWORD = (os.getenv("APP_PASSWORD") or "").replace(" ", "").strip()
-RECEIVER_EMAIL = (os.getenv("RECEIVER_EMAIL") or "").strip()
-GITHUB_TOKEN = (os.getenv("GITHUB_TOKEN") or "").strip()
+
+def clean_env(name, remove_spaces=False):
+    raw = os.getenv(name) or ""
+    if "\n" in raw.strip() or "\r" in raw.strip():
+        print(f"⚠️ Warning: {name} mein multiple lines mili hain, sirf pehli line use kar raha hoon.")
+        raw = next((line for line in raw.splitlines() if line.strip()), "")
+    val = raw.strip().strip('"').strip("'")
+    if val.startswith(f"{name}="):
+        val = val[len(name) + 1 :].strip().strip('"').strip("'")
+    if remove_spaces:
+        val = val.replace(" ", "")
+    return val
+
+
+GEMINI_API_KEY = clean_env("GEMINI_API_KEY", remove_spaces=True)
+SENDER_EMAIL = clean_env("SENDER_EMAIL", remove_spaces=True)
+APP_PASSWORD = clean_env("APP_PASSWORD", remove_spaces=True)
+RECEIVER_EMAIL = clean_env("RECEIVER_EMAIL", remove_spaces=True)
+GITHUB_TOKEN = clean_env("GITHUB_TOKEN", remove_spaces=True)
 
 SEEN_FILE = "seen_repos.json"
-client = genai.Client(api_key=GEMINI_API_KEY)
+
+
+def check_config():
+    print(
+        f"🔑 Config Check -> GEMINI_API_KEY: len={len(GEMINI_API_KEY)}, "
+        f"starts_with_AIza={GEMINI_API_KEY.startswith('AIza')}, ascii={GEMINI_API_KEY.isascii()}"
+    )
+    print(f"📧 Config Check -> SENDER_EMAIL: has_@={'@' in SENDER_EMAIL}, len={len(SENDER_EMAIL)}")
+    print(f"🔐 Config Check -> APP_PASSWORD: len={len(APP_PASSWORD)} (16 hona chahiye)")
+    print(f"📬 Config Check -> RECEIVER_EMAIL: has_@={'@' in RECEIVER_EMAIL}, len={len(RECEIVER_EMAIL)}")
 
 
 def load_seen_repos():
@@ -49,7 +74,7 @@ def get_popular_repos(seen_repos, limit=3):
     if GITHUB_TOKEN:
         headers["Authorization"] = f"token {GITHUB_TOKEN}"
 
-    res = requests.get(url, headers=headers)
+    res = requests.get(url, headers=headers, timeout=30)
     if res.status_code != 200:
         print("GitHub API Error:", res.status_code, res.text)
         return []
@@ -71,11 +96,15 @@ def get_readme(owner, repo):
     if GITHUB_TOKEN:
         headers["Authorization"] = f"token {GITHUB_TOKEN}"
 
-    res = requests.get(url, headers=headers)
+    res = requests.get(url, headers=headers, timeout=30)
     return res.text[:5000] if res.status_code == 200 else "README available nahi hai."
 
 
-def generate_report(repo_data, readme_text):
+def generate_report(client, repo_data, readme_text):
+    if not client:
+        desc = repo_data.get("description") or "No description provided."
+        return f"**Description:** {desc}\n\n**Link:** {repo_data['html_url']}\n\n*(GEMINI_API_KEY missing/invalid hai.)*"
+
     prompt = f"""
     Ek senior software engineer ki tarah is GitHub repository ki clear aur structured report Hinglish mein banao:
 
@@ -120,6 +149,9 @@ def generate_report(repo_data, readme_text):
 
 
 def send_email(subject, markdown_body):
+    if not SENDER_EMAIL or not APP_PASSWORD or not RECEIVER_EMAIL:
+        raise ValueError("SENDER_EMAIL, APP_PASSWORD, ya RECEIVER_EMAIL secret empty hai!")
+
     msg = MIMEMultipart("alternative")
     msg["Subject"] = subject
     msg["From"] = SENDER_EMAIL
@@ -137,12 +169,24 @@ def send_email(subject, markdown_body):
     msg.attach(MIMEText(markdown_body, "plain"))
     msg.attach(MIMEText(styled_html, "html"))
 
-    with smtplib.SMTP_SSL("smtp.gmail.com", 465) as server:
-        server.login(SENDER_EMAIL, APP_PASSWORD)
-        server.sendmail(SENDER_EMAIL, RECEIVER_EMAIL, msg.as_string())
+    try:
+        with smtplib.SMTP("smtp.gmail.com", 587, timeout=30) as server:
+            server.ehlo()
+            server.starttls()
+            server.ehlo()
+            server.login(SENDER_EMAIL, APP_PASSWORD)
+            server.sendmail(SENDER_EMAIL, RECEIVER_EMAIL, msg.as_string())
+    except Exception as e:
+        print(f"⚠️ Port 587 fail hua ({e}), Port 465 try kar raha hoon...")
+        with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=30) as server:
+            server.login(SENDER_EMAIL, APP_PASSWORD)
+            server.sendmail(SENDER_EMAIL, RECEIVER_EMAIL, msg.as_string())
 
 
 def run_agent():
+    check_config()
+    client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
+
     seen_repos = load_seen_repos()
     print("🔍 Nayi trending repos dhundh raha hoon...")
     repos = get_popular_repos(seen_repos, limit=3)
@@ -158,7 +202,7 @@ def run_agent():
         full_name = repo["full_name"]
         print(f"📄 ({index}/{len(repos)}) Analyze kar raha hoon: {full_name}...")
         readme = get_readme(repo["owner"]["login"], repo["name"])
-        report = generate_report(repo, readme)
+        report = generate_report(client, repo, readme)
         full_report += (
             f"## {index}. [{full_name}]({repo['html_url']}) ⭐ {repo['stargazers_count']}\n\n"
             f"{report}\n\n---\n\n"
