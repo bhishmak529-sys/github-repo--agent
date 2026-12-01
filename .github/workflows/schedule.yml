@@ -8,6 +8,7 @@ on:
 jobs:
   run-agent:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: write
     steps:
@@ -20,7 +21,7 @@ jobs:
           python-version: '3.11'
 
       - name: Install dependencies
-        run: pip install requests google-genai python-dotenv markdown
+        run: pip install requests python-dotenv markdown
 
       - name: Run Agent
         env:
