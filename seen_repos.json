@@ -1,8 +1,11 @@
 [
   "QuixiAI/nvdriver",
   "alesha-pro/llm.asm",
+  "firecrawl/firecrawl",
   "gary23w/f-ck_data_brokers",
   "nexu-io/opengame",
+  "obra/superpowers",
   "readmet3xt-lab/foxhound",
+  "toeverything/AFFiNE",
   "trustno1-coder/VIctory-NVIDIA"
 ]
