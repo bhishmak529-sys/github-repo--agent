@@ -15,6 +15,8 @@ sys.stdout.reconfigure(line_buffering=True)
 load_dotenv()
 
 IST = timezone(timedelta(hours=5, minutes=30))
+MIN_TRENDING_STARS = 10000  # Kam se kam itne stars wali trending repos aayengi
+MIN_MEGA_STARS = 15000      # Fallback active repos ke liye minimum stars
 
 
 def clean_secret(name):
@@ -63,40 +65,129 @@ def save_seen_repos(seen_set):
         json.dump(sorted(list(seen_set)), f, indent=2)
 
 
-def get_popular_repos(seen_repos, limit=3):
-    last_week = (datetime.now(timezone.utc) - timedelta(days=7)).strftime("%Y-%m-%d")
-    url = (
-        f"https://api.github.com/search/repositories"
-        f"?q=created:>{last_week}&sort=stars&order=desc&per_page=20"
-    )
-    headers = {"Accept": "application/vnd.github.v3+json"}
+def github_headers(raw_readme=False):
+    headers = {
+        "Accept": "application/vnd.github.v3.raw"
+        if raw_readme
+        else "application/vnd.github.v3+json"
+    }
     if GITHUB_TOKEN:
         headers["Authorization"] = f"token {GITHUB_TOKEN}"
+    return headers
 
-    res = requests.get(url, headers=headers, timeout=25)
-    if res.status_code != 200:
-        print("GitHub API Error:", res.status_code, res.text[:200])
+
+def scrape_github_trending(since="daily"):
+    url = f"https://github.com/trending?since={since}"
+    headers = {"User-Agent": "Mozilla/5.0 (compatible; GitHubTrendingAgent/1.0)"}
+    try:
+        res = requests.get(url, headers=headers, timeout=20)
+        if res.status_code != 200:
+            print(f"⚠️ Trending page ({since}) HTTP {res.status_code}")
+            return []
+
+        blocks = re.findall(
+            r'<h2[^>]*class="[^"]*h3[^"]*"[^>]*>(.*?)</h2>',
+            res.text,
+            re.DOTALL,
+        )
+        repos = []
+        for block in blocks:
+            match = re.search(r'href="/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)"', block)
+            if match:
+                full_name = match.group(1)
+                if not full_name.startswith(("sponsors/", "login/")) and full_name not in repos:
+                    repos.append(full_name)
+        return repos
+    except Exception as e:
+        print(f"⚠️ GitHub Trending ({since}) fetch error: {e}")
         return []
 
-    items = res.json().get("items", [])
-    fresh_repos = []
-    for repo in items:
-        full_name = repo.get("full_name")
-        if full_name and full_name not in seen_repos:
-            fresh_repos.append(repo)
-            if len(fresh_repos) == limit:
+
+def get_repo_details(full_name):
+    url = f"https://api.github.com/repos/{full_name}"
+    try:
+        res = requests.get(url, headers=github_headers(), timeout=15)
+        if res.status_code == 200:
+            return res.json()
+    except Exception as e:
+        print(f"⚠️ Repo details fetch error ({full_name}): {e}")
+    return None
+
+
+def get_high_star_trending_repos(seen_repos, limit=3):
+    selected = []
+    selected_names = set()
+
+    # 1. Official GitHub Trending (Daily + Weekly) mein se High-Star repos uthao
+    print("🔥 Official GitHub Trending (Daily & Weekly) check kar raha hoon...")
+    trending_names = []
+    for period in ("daily", "weekly"):
+        for name in scrape_github_trending(since=period):
+            if name not in seen_repos and name not in trending_names:
+                trending_names.append(name)
+
+    trending_candidates = []
+    for full_name in trending_names[:20]:
+        details = get_repo_details(full_name)
+        if details and details.get("stargazers_count", 0) >= MIN_TRENDING_STARS:
+            details["_source"] = "🔥 GitHub Trending"
+            trending_candidates.append(details)
+
+    # Sabse zyada stars wali trending repos ko upar rakho
+    trending_candidates.sort(key=lambda r: r.get("stargazers_count", 0), reverse=True)
+    for repo in trending_candidates:
+        full_name = repo["full_name"]
+        if full_name not in selected_names:
+            selected.append(repo)
+            selected_names.add(full_name)
+            if len(selected) == limit:
+                return selected
+
+    # 2. Agar 3 se kam mili, toh pichle 7 din mein active Mega-Star repos (15k+ stars) lao
+    print(f"⭐ Active mega-repos ({MIN_MEGA_STARS:,}+ stars) search kar raha hoon...")
+    last_week = (datetime.now(timezone.utc) - timedelta(days=7)).strftime("%Y-%m-%d")
+    search_url = "https://api.github.com/search/repositories"
+
+    for page in range(1, 6):
+        params = {
+            "q": f"pushed:>{last_week} stars:>{MIN_MEGA_STARS}",
+            "sort": "stars",
+            "order": "desc",
+            "per_page": 30,
+            "page": page,
+        }
+        try:
+            res = requests.get(search_url, headers=github_headers(), params=params, timeout=25)
+            if res.status_code != 200:
+                print("GitHub Search API Error:", res.status_code, res.text[:200])
                 break
-    return fresh_repos
+
+            items = res.json().get("items", [])
+            if not items:
+                break
+
+            for repo in items:
+                full_name = repo.get("full_name")
+                if full_name and full_name not in seen_repos and full_name not in selected_names:
+                    repo["_source"] = "⭐ Top Active Mega-Repo"
+                    selected.append(repo)
+                    selected_names.add(full_name)
+                    if len(selected) == limit:
+                        return selected
+        except Exception as e:
+            print(f"⚠️ Search API error (page {page}): {e}")
+            break
+
+    return selected
 
 
 def get_readme(owner, repo):
     url = f"https://api.github.com/repos/{owner}/{repo}/readme"
-    headers = {"Accept": "application/vnd.github.v3.raw"}
-    if GITHUB_TOKEN:
-        headers["Authorization"] = f"token {GITHUB_TOKEN}"
-
-    res = requests.get(url, headers=headers, timeout=25)
-    return res.text[:2500] if res.status_code == 200 else "README available nahi hai."
+    try:
+        res = requests.get(url, headers=github_headers(raw_readme=True), timeout=25)
+        return res.text[:2500] if res.status_code == 200 else "README available nahi hai."
+    except Exception:
+        return "README available nahi hai."
 
 
 def get_gemini_models():
@@ -135,13 +226,15 @@ def get_gemini_models():
 
 
 def build_fallback_report(repo_entries, reason):
-    report = "# 🚀 GitHub Trending Repositories Report\n\n"
+    report = "# 🚀 Top Trending High-Star GitHub Repositories\n\n"
     report += f"> *Note: {reason}*\n\n"
     for idx, (repo, _) in enumerate(repo_entries, 1):
         desc = repo.get("description") or "No description provided."
         lang = repo.get("language") or "N/A"
+        stars = f"{repo['stargazers_count']:,}"
+        tag = repo.get("_source", "🔥 Trending")
         report += (
-            f"## {idx}. [{repo['full_name']}]({repo['html_url']}) ⭐ {repo['stargazers_count']}\n\n"
+            f"## {idx}. [{repo['full_name']}]({repo['html_url']}) ⭐ {stars} ({tag})\n\n"
             f"- **Language:** {lang}\n"
             f"- **Description:** {desc}\n"
             f"- **URL:** {repo['html_url']}\n\n---\n\n"
@@ -155,10 +248,12 @@ def generate_combined_report(repo_entries, models):
 
     repo_blocks = []
     for idx, (repo, readme) in enumerate(repo_entries, 1):
+        stars = f"{repo['stargazers_count']:,}"
         repo_blocks.append(
             f"### Repo {idx}\n"
             f"Name: {repo['full_name']}\n"
-            f"Stars: {repo['stargazers_count']}\n"
+            f"Tag: {repo.get('_source', '🔥 Trending')}\n"
+            f"Stars: {stars}\n"
             f"Language: {repo.get('language') or 'N/A'}\n"
             f"Description: {repo.get('description') or 'N/A'}\n"
             f"URL: {repo['html_url']}\n"
@@ -166,10 +261,10 @@ def generate_combined_report(repo_entries, models):
         )
 
     prompt = (
-        "Ek senior software engineer ki tarah neeche di gayi saari GitHub repositories ki clear aur structured report "
+        "Ek senior software engineer ki tarah neeche di gayi saari top high-star GitHub repositories ki clear aur structured report "
         "Hinglish mein Markdown format mein banao.\n\n"
-        "Har repo ke liye heading mein exact Repo Name (clickable Markdown link ke saath) aur Stars likho, aur yeh 4 sections cover karo:\n"
-        "1. **Project Overview:** Yeh project kya karta hai?\n"
+        "Har repo ke liye heading mein exact Repo Name (clickable Markdown link ke saath), Stars count, aur Tag likho, aur yeh 4 sections cover karo:\n"
+        "1. **Project Overview:** Yeh project kya karta hai aur itna popular kyun hai?\n"
         "2. **Key Features & Tech Stack:** Main features aur kaunsi tech/language use hui hai?\n"
         "3. **Use Case:** Developers isse kahan aur kyun use kar sakte hain?\n"
         "4. **Quick Start:** Setup ya use karne ke basic steps.\n\n"
@@ -194,7 +289,7 @@ def generate_combined_report(repo_entries, models):
                     text = "".join(p.get("text", "") for p in parts).strip()
                     if text:
                         print(f"✅ Combined AI report generated using {model_name}")
-                        return "# 🚀 GitHub Trending Repositories Report\n\n" + text
+                        return "# 🚀 Top Trending High-Star GitHub Repositories\n\n" + text
             elif res.status_code == 429:
                 print(f"⚠️ {model_name}: Quota exceeded (429)")
                 last_error = "Gemini API ka free quota abhi limit par hai, isliye basic repo details bheji gayi hain."
@@ -270,17 +365,17 @@ def run_agent():
     models = get_gemini_models()
 
     seen_repos = load_seen_repos()
-    print("🔍 Nayi trending repos dhundh raha hoon...")
-    repos = get_popular_repos(seen_repos, limit=3)
+    repos = get_high_star_trending_repos(seen_repos, limit=3)
 
     if not repos:
-        print("Koi nayi repo nahi mili.")
+        print("Koi nayi high-star trending repo nahi mili.")
         return
 
     repo_entries = []
     for index, repo in enumerate(repos, 1):
         full_name = repo["full_name"]
-        print(f"📄 ({index}/{len(repos)}) README fetch kar raha hoon: {full_name}...")
+        stars = f"{repo['stargazers_count']:,}"
+        print(f"📄 ({index}/{len(repos)}) README fetch kar raha hoon: {full_name} (⭐ {stars})...")
         readme = get_readme(repo["owner"]["login"], repo["name"])
         repo_entries.append((repo, readme))
 
@@ -288,7 +383,7 @@ def run_agent():
 
     now_ist = datetime.now(IST).strftime("%d %b, %I:%M %p IST")
     print("📧 Gmail par report bhej raha hoon...")
-    send_email(f"🔥 GitHub Trending Report ({now_ist})", full_report)
+    send_email(f"🔥 Top Trending GitHub Report ({now_ist})", full_report)
 
     seen_repos.update(repo["full_name"] for repo, _ in repo_entries)
     save_seen_repos(seen_repos)
