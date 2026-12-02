@@ -1,11 +1,14 @@
 [
   "QuixiAI/nvdriver",
   "alesha-pro/llm.asm",
+  "cathrynlavery/diagram-design",
+  "elementalsouls/Claude-BugHunter",
   "firecrawl/firecrawl",
   "gary23w/f-ck_data_brokers",
   "nexu-io/opengame",
   "obra/superpowers",
   "readmet3xt-lab/foxhound",
   "toeverything/AFFiNE",
-  "trustno1-coder/VIctory-NVIDIA"
+  "trustno1-coder/VIctory-NVIDIA",
+  "zhouxiaoka/autoclip"
 ]
