@@ -1,0 +1,36 @@
+# Har run mein kitni best repos email karni hain
+report_count: 3
+
+# AI Judge kitni fast-trending repos mein se best chunega (max 20 recommended)
+candidate_pool_size: 15
+
+# Kam se kam kitne total stars hone chahiye
+min_stars: 100
+
+# Tumhare main interests (inhi ke hisaab se AI Judge score dega)
+interests:
+  - "AI & Machine Learning"
+  - "AI Agents & LLMs"
+  - "Python Tools & Automation"
+  - "Developer Productivity & CLI Tools"
+  - "Web Development"
+
+# Preferred programming languages (extra priority milegi)
+preferred_languages:
+  - "Python"
+  - "TypeScript"
+  - "JavaScript"
+  - "C++"
+  - "Rust"
+
+# Aisi repos automatically skip ho jayengi (sirf real code projects aayenge)
+exclude_keywords:
+  - "awesome-"
+  - "roadmap"
+  - "interview-questions"
+  - "free-programming-books"
+  - "cheatsheet"
+  - "system-design-primer"
+
+# Report ki language (Hinglish / English)
+report_language: "Hinglish"
