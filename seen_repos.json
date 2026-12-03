@@ -1,8 +1,11 @@
 [
+  "ChromeDevTools/chrome-devtools-mcp",
   "HKUDS/CLI-Anything",
   "QuixiAI/nvdriver",
   "XiaoYouChR/Ghost-Downloader-3",
+  "ag-ui-protocol/ag-ui",
   "alesha-pro/llm.asm",
+  "backnotprop/plannotator",
   "cathrynlavery/diagram-design",
   "elementalsouls/Claude-BugHunter",
   "firecrawl/firecrawl",
