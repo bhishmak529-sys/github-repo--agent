@@ -1,10 +1,13 @@
 [
+  "HKUDS/CLI-Anything",
   "QuixiAI/nvdriver",
+  "XiaoYouChR/Ghost-Downloader-3",
   "alesha-pro/llm.asm",
   "cathrynlavery/diagram-design",
   "elementalsouls/Claude-BugHunter",
   "firecrawl/firecrawl",
   "gary23w/f-ck_data_brokers",
+  "jingyaogong/minimind",
   "kajisho5/ffmpeg-skill",
   "mvanhorn/last30days-skill",
   "n8n-io/nod",
