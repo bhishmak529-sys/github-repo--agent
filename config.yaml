@@ -1,11 +1,17 @@
 # Har run mein kitni best repos email karni hain
 report_count: 3
 
-# AI Judge kitni fast-trending repos mein se best chunega (max 20 recommended)
+# AI Judge kitni fast-trending repos mein se best chunega
 candidate_pool_size: 15
 
 # Kam se kam kitne total stars hone chahiye
 min_stars: 100
+
+# Sirf real programming code wali repos aayengi (notes/docs-only skip hongi)
+require_real_code: true
+
+# Kisi aur repo ke forks skip honge
+skip_forks: true
 
 # Tumhare main interests (inhi ke hisaab se AI Judge score dega)
 interests:
@@ -23,7 +29,7 @@ preferred_languages:
   - "C++"
   - "Rust"
 
-# Aisi repos automatically skip ho jayengi (sirf real code projects aayenge)
+# Aisi repos automatically skip ho jayengi
 exclude_keywords:
   - "awesome-"
   - "roadmap"
@@ -31,6 +37,7 @@ exclude_keywords:
   - "free-programming-books"
   - "cheatsheet"
   - "system-design-primer"
+  - "curated-list"
 
 # Report ki language (Hinglish / English)
 report_language: "Hinglish"
