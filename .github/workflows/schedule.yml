@@ -2,18 +2,26 @@ name: GitHub Trending Repo Agent
 
 on:
   schedule:
-    - cron: '0 */4 * * *'
+    # Off-peak minute (17) har 4 ghante mein (UTC: 00:17, 04:17, 08:17, 12:17, 16:17, 20:17)
+    # IST mein lagbhag: 5:47 AM, 9:47 AM, 1:47 PM, 5:47 PM, 9:47 PM, 1:47 AM
+    - cron: '17 0,4,8,12,16,20 * * *'
   workflow_dispatch:
+
+concurrency:
+  group: github-trending-agent
+  cancel-in-progress: false
 
 jobs:
   run-agent:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -37,4 +45,8 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add seen_repos.json
-          git diff --staged --quiet || (git commit -m "Update seen_repos.json" && git push)
+          if ! git diff --staged --quiet; then
+            git commit -m "Update seen_repos.json"
+            git pull --rebase origin main || true
+            git push
+          fi
