@@ -1,6 +1,7 @@
 [
   "ChromeDevTools/chrome-devtools-mcp",
   "HKUDS/CLI-Anything",
+  "Infisical/infisical",
   "QuixiAI/nvdriver",
   "Tracer-Cloud/opensre",
   "XiaoYouChR/Ghost-Downloader-3",
@@ -20,7 +21,9 @@
   "nexu-io/opengame",
   "obra/superpowers",
   "openvinotoolkit/openvino",
+  "pingdotgg/t3code",
   "readmet3xt-lab/foxhound",
+  "sherlock-project/sherlock",
   "stablyai/orca",
   "toeverything/AFFiNE",
   "trustno1-coder/VIctory-NVIDIA",
