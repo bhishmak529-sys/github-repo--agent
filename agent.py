@@ -106,6 +106,7 @@ def check_config():
     print(f"📧 SENDER_EMAIL: has_@={'@' in SENDER_EMAIL}, len={len(SENDER_EMAIL)}")
     print(f"🔐 APP_PASSWORD: len={len(APP_PASSWORD)} (16 hona chahiye)")
     print(f"📬 RECEIVER_EMAIL: has_@={'@' in RECEIVER_EMAIL}, len={len(RECEIVER_EMAIL)}")
+    print(f"🐙 GITHUB_TOKEN present: {bool(GITHUB_TOKEN)}")
 
 
 def load_seen_repos():
@@ -128,7 +129,8 @@ def github_headers(raw=False):
     headers = {
         "Accept": "application/vnd.github.v3.raw"
         if raw
-        else "application/vnd.github.v3+json"
+        else "application/vnd.github.v3+json",
+        "User-Agent": "GitHubTrendingAgent/5.1",
     }
     if GITHUB_TOKEN:
         headers["Authorization"] = f"token {GITHUB_TOKEN}"
@@ -155,16 +157,22 @@ def repo_age_days(iso_str):
         return 9999
 
 
-def is_valid_candidate(repo, config):
+def is_valid_candidate(repo, config, relaxed=False):
     if repo.get("archived") or repo.get("disabled"):
         return False, "archived/disabled"
     if config.get("skip_forks", True) and repo.get("fork"):
         return False, "fork"
-    if repo.get("stargazers_count", 0) < int(config["min_stars"]):
+
+    min_stars = 20 if relaxed else int(config["min_stars"])
+    if repo.get("stargazers_count", 0) < min_stars:
         return False, "low stars"
 
     primary_lang = (repo.get("language") or "").strip().lower()
-    if config.get("require_real_code", True) and primary_lang in ("", "markdown", "tex", "text"):
+    if (
+        not relaxed
+        and config.get("require_real_code", True)
+        and primary_lang in ("", "markdown", "tex", "text")
+    ):
         return False, "no real code language"
 
     exclude_keywords = config.get("exclude_keywords") or []
@@ -183,7 +191,7 @@ def is_valid_candidate(repo, config):
 
 def scrape_fast_trending(since="daily"):
     url = f"https://github.com/trending?since={since}"
-    headers = {"User-Agent": "Mozilla/5.0 (compatible; GitHubTrendingAgent/5.0)"}
+    headers = {"User-Agent": "Mozilla/5.0 (compatible; GitHubTrendingAgent/5.1)"}
     try:
         res = requests.get(url, headers=headers, timeout=20)
         if res.status_code != 200:
@@ -213,7 +221,7 @@ def scrape_fast_trending(since="daily"):
             seen_in_page.add(full_name)
 
             gain_match = re.search(
-                r'([\d,]+)\s+stars\s+(?:today|this\s+week)',
+                r'([\d,]+)\s+stars\s+(?:today|this\s+week|this\s+month)',
                 article,
                 re.IGNORECASE,
             )
@@ -240,18 +248,72 @@ def get_repo_details(full_name):
         res = requests.get(url, headers=github_headers(), timeout=15)
         if res.status_code == 200:
             return res.json()
+        print(f"⚠️ Repo details HTTP {res.status_code} ({full_name})")
     except Exception as e:
         print(f"⚠️ Repo details fetch error ({full_name}): {e}")
     return None
 
 
+def search_github_repos(query, seen_repos, seen_names, config, velocity_label, limit_needed, max_pages=2, relaxed=False):
+    found = []
+    for page in range(1, max_pages + 1):
+        params = {
+            "q": query,
+            "sort": "stars",
+            "order": "desc",
+            "per_page": 30,
+            "page": page,
+        }
+        try:
+            res = requests.get(
+                "https://api.github.com/search/repositories",
+                headers=github_headers(),
+                params=params,
+                timeout=25,
+            )
+            if res.status_code != 200:
+                print(f"⚠️ Search API HTTP {res.status_code}: {res.text[:160]}")
+                break
+
+            items = res.json().get("items", [])
+            if not items:
+                break
+
+            for repo in items:
+                full_name = repo.get("full_name")
+                if not full_name or full_name in seen_repos or full_name in seen_names:
+                    continue
+                ok, _ = is_valid_candidate(repo, config, relaxed=relaxed)
+                if not ok:
+                    continue
+                repo["_stars_gained"] = repo.get("stargazers_count", 0)
+                repo["_velocity"] = velocity_label
+                found.append(repo)
+                seen_names.add(full_name)
+                if len(found) >= limit_needed:
+                    return found
+        except Exception as e:
+            print(f"⚠️ Search API error (page {page}): {e}")
+            break
+    return found
+
+
 def get_candidate_repos(seen_repos, config):
-    pool_size = max(int(config["candidate_pool_size"]), int(config["report_count"]) + 2)
+    target_count = int(config["report_count"])
+    pool_size = max(int(config["candidate_pool_size"]), target_count + 2)
+    min_stars = int(config["min_stars"])
+
     candidates = []
     seen_names = set()
 
-    for period in ("daily", "weekly"):
-        label = "today" if period == "daily" else "this week"
+    # Layer 1-3: Official GitHub Trending (Daily -> Weekly -> Monthly)
+    period_labels = {
+        "daily": "today",
+        "weekly": "this week",
+        "monthly": "this month",
+    }
+    for period in ("daily", "weekly", "monthly"):
+        label = period_labels[period]
         print(f"🚀 Fastest {period} trending repos scan kar raha hoon...")
         scraped = scrape_fast_trending(since=period)
 
@@ -282,44 +344,57 @@ def get_candidate_repos(seen_repos, config):
             if len(candidates) >= pool_size:
                 return candidates
 
+    # Layer 4: Last 7 days ki fastest-growing viral new repos
     if len(candidates) < pool_size:
-        print("⚡ Fallback: Last 5 days ki fastest-growing viral repos fetch kar raha hoon...")
-        last_5_days = (datetime.now(timezone.utc) - timedelta(days=5)).strftime("%Y-%m-%d")
-        params = {
-            "q": f"created:>{last_5_days} stars:>={int(config['min_stars'])}",
-            "sort": "stars",
-            "order": "desc",
-            "per_page": 25,
-        }
-        try:
-            res = requests.get(
-                "https://api.github.com/search/repositories",
-                headers=github_headers(),
-                params=params,
-                timeout=25,
-            )
-            if res.status_code == 200:
-                for repo in res.json().get("items", []):
-                    full_name = repo.get("full_name")
-                    if not full_name or full_name in seen_repos or full_name in seen_names:
-                        continue
-                    ok, _ = is_valid_candidate(repo, config)
-                    if not ok:
-                        continue
-                    repo["_stars_gained"] = repo.get("stargazers_count", 0)
-                    repo["_velocity"] = "⚡ Viral New Repo (Last 5 Days)"
-                    candidates.append(repo)
-                    seen_names.add(full_name)
-                    if len(candidates) >= pool_size:
-                        break
-        except Exception as e:
-            print(f"⚠️ Fallback Search API error: {e}")
+        print("⚡ Fallback Layer 4: Last 7 days ki viral new repos search kar raha hoon...")
+        last_7_days = (datetime.now(timezone.utc) - timedelta(days=7)).strftime("%Y-%m-%d")
+        added = search_github_repos(
+            query=f"created:>{last_7_days} stars:>={min_stars}",
+            seen_repos=seen_repos,
+            seen_names=seen_names,
+            config=config,
+            velocity_label="⚡ Viral New Repo (Last 7 Days)",
+            limit_needed=pool_size - len(candidates),
+            max_pages=2,
+        )
+        candidates.extend(added)
+
+    # Layer 5: Last 30 days mein bani popular repos + active repos (paginated, taaki pool kabhi khali na ho)
+    if len(candidates) < pool_size:
+        print("⭐ Fallback Layer 5: Last 30 days ki top growing repos search kar raha hoon...")
+        last_30_days = (datetime.now(timezone.utc) - timedelta(days=30)).strftime("%Y-%m-%d")
+        added = search_github_repos(
+            query=f"created:>{last_30_days} stars:>={min_stars}",
+            seen_repos=seen_repos,
+            seen_names=seen_names,
+            config=config,
+            velocity_label="⭐ Fast-Growing Repo (Last 30 Days)",
+            limit_needed=pool_size - len(candidates),
+            max_pages=3,
+        )
+        candidates.extend(added)
+
+    # Layer 6: Emergency fallback (active repos pushed in last 7 days)
+    if len(candidates) < target_count:
+        print("🛟 Emergency Fallback Layer 6: Recently active high-star repos search kar raha hoon...")
+        last_7_days = (datetime.now(timezone.utc) - timedelta(days=7)).strftime("%Y-%m-%d")
+        added = search_github_repos(
+            query=f"pushed:>{last_7_days} stars:>=500",
+            seen_repos=seen_repos,
+            seen_names=seen_names,
+            config=config,
+            velocity_label="🔥 Actively Maintained Trending Repo",
+            limit_needed=pool_size - len(candidates),
+            max_pages=4,
+            relaxed=True,
+        )
+        candidates.extend(added)
 
     return candidates
 
 
 def get_gemini_models():
-    preferred = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.5-flash"]
+    preferred = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"]
     if not GEMINI_API_KEY:
         return []
 
@@ -327,7 +402,18 @@ def get_gemini_models():
         url = "https://generativelanguage.googleapis.com/v1beta/models"
         res = requests.get(url, headers={"x-goog-api-key": GEMINI_API_KEY}, timeout=15)
         if res.status_code == 200:
-            skip_words = ("tts", "image", "audio", "live", "embedding", "vision", "2.5", "2.0", "1.5")
+            skip_words = (
+                "tts",
+                "image",
+                "audio",
+                "live",
+                "embedding",
+                "vision",
+                "robotics",
+                "computer-use",
+                "1.5",
+                "1.0",
+            )
             available = []
             for m in res.json().get("models", []):
                 methods = m.get("supportedGenerationMethods", [])
@@ -342,7 +428,7 @@ def get_gemini_models():
 
             if available:
                 ordered = [m for m in preferred if m in available]
-                for m in available:
+                for m in sorted(available, reverse=True):
                     if m not in ordered:
                         ordered.append(m)
                 print(f"🤖 Models to try: {ordered[:3]}")
@@ -353,7 +439,7 @@ def get_gemini_models():
     return preferred
 
 
-def call_gemini_json(prompt, models, temperature=0.2, timeout=50):
+def call_gemini_json(prompt, models, temperature=0.2, timeout=45):
     if not GEMINI_API_KEY:
         return None, "GEMINI_API_KEY secret missing hai."
 
@@ -460,7 +546,7 @@ def judge_candidates(candidates, config, models):
         f"Tum ek strict Principal Software Engineer aur Tech Judge ho. Neeche {len(candidates)} fast-trending GitHub repositories hain.\n\n"
         f"USER INTERESTS: {', '.join(config.get('interests') or [])}\n"
         f"PREFERRED LANGUAGES: {', '.join(config.get('preferred_languages') or [])}\n\n"
-        f"EVALUATION CRITERIA (Accurate scoring):\n"
+        f"EVALUATION CRITERIA:\n"
         f"1. Real engineering substance (production tools, AI frameworks, libraries, agents) > pure hype/wrappers.\n"
         f"2. High relevance to User Interests & Preferred Languages.\n"
         f"3. Healthy signals: active momentum, clear technical description, open-source license, good fork/engagement ratio.\n"
@@ -579,7 +665,6 @@ def get_top_level_items(owner, repo):
 
 
 def get_manifest_snippets(owner, repo, top_items):
-    """Real dependency/config files padh kar ground-truth tech stack nikalta hai."""
     file_names = {item.get("name"): item for item in top_items if item.get("type") == "file"}
     snippets = []
     found_names = []
@@ -637,7 +722,6 @@ def get_latest_release(owner, repo):
 def clean_readme(raw_text, max_chars=4500):
     if not raw_text:
         return "README available nahi hai."
-    # HTML comments aur image/badge clutter hatao taaki asli technical content bache
     text = re.sub(r"<!--.*?-->", "", raw_text, flags=re.DOTALL)
     text = re.sub(r"\[!\[[^\]]*\]\([^)]*\)\]\([^)]*\)", "", text)
     text = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", text)
@@ -710,6 +794,7 @@ def enrich_repo(repo):
 
     return {
         "full_name": repo["full_name"],
+        "repo_name": name,
         "html_url": repo["html_url"],
         "homepage": homepage,
         "description": repo.get("description") or "No description provided.",
@@ -767,7 +852,7 @@ def generate_ai_analysis(enriched_repos, config, models):
         )
 
     prompt = (
-        f"Tum ek strict Principal Software Engineer ho. Neeche di gayi GitHub repositories ka 100% FACTUAL aur GROUNDED analysis "
+        f"Tum ek strict Principal Software Engineer ho. Neeche di gayi GitHub repositories ka factual aur grounded analysis "
         f"clear {lang_pref} mein karo.\n\n"
         "STRICT ANTI-HALLUCINATION RULES:\n"
         "- Sirf neeche diye gaye README, dependency_manifests, top_level_files, aur recent_commits mein jo facts hain wahi likho.\n"
@@ -782,7 +867,7 @@ def generate_ai_analysis(enriched_repos, config, models):
         '    "why_trending_and_activity": "2-3 lines mein batao yeh abhi trend kyun ho raha hai aur recent commits se kya fresh development dikh rahi hai.",\n'
         '    "verified_tech_stack": "Sirf dependency_manifests, languages aur folder structure se verify kiye gaye actual libraries, tools aur architecture likho.",\n'
         '    "difficulty_level": "Beginner / Intermediate / Advanced (1-line factual reason)",\n'
-        '    "pros_and_cons": "Markdown bullets mein 2-3 verified strengths aur 1-2 real limitations (jaise missing tests, heavy deps, early stage, ya license).",\n'
+        '    "pros_and_cons": "Markdown bullets mein 2-3 verified strengths aur 1-2 real limitations.",\n'
         '    "use_case_and_idea": "Real-world use case + 1 practical mini-project idea jo tum isse build kar sakte ho.",\n'
         '    "quick_start": "Sirf README se verified exact install/run commands ya steps (Markdown bullets mein)."\n'
         "  }\n"
@@ -1046,11 +1131,15 @@ def run_agent():
     models = get_gemini_models()
 
     seen_repos = load_seen_repos()
+    print(f"📚 Already seen repos count: {len(seen_repos)}")
+
     candidates = get_candidate_repos(seen_repos, config)
+    print(f"✅ Candidate pool ready: {len(candidates)} repos")
 
     if not candidates:
-        print("Koi nayi verified fast-trending repo nahi mili.")
-        return
+        raise RuntimeError(
+            "Koi bhi candidate repo fetch nahi ho paayi! GitHub API rate limit ya network issue check karo."
+        )
 
     winners = judge_candidates(candidates, config, models)
     time.sleep(2)
@@ -1066,17 +1155,25 @@ def run_agent():
 
     analysis_map, ai_note = generate_ai_analysis(enriched_repos, config, models)
 
-    now_ist = datetime.now(IST).strftime("%d %b %Y, %I:%M %p IST")
+    now_ist = datetime.now(IST).strftime("%d %b, %I:%M %p IST")
     plain_body, html_body = build_email_content(
         enriched_repos, analysis_map, ai_note, now_ist, len(candidates)
     )
 
-    print("📧 Grounded Precision report Gmail par bhej raha hoon...")
-    send_email(f"🎯 Precision GitHub Radar ({now_ist})", plain_body, html_body)
+    top_name = enriched_repos[0]["repo_name"]
+    extra = len(enriched_repos) - 1
+    subject = (
+        f"🎯 GitHub Radar: {top_name} +{extra} more ({now_ist})"
+        if extra > 0
+        else f"🎯 GitHub Radar: {top_name} ({now_ist})"
+    )
+
+    print(f"📧 Sending email: {subject}")
+    send_email(subject, plain_body, html_body)
 
     seen_repos.update(r["full_name"] for r in enriched_repos)
     save_seen_repos(seen_repos)
-    print("✅ Done! Grounded precision report sent aur seen_repos.json update ho gayi.")
+    print("✅ Done! Report sent aur seen_repos.json update ho gayi.")
 
 
 if __name__ == "__main__":
