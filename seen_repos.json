@@ -6,6 +6,7 @@
   "Niko1221/Strata",
   "QuixiAI/nvdriver",
   "Tracer-Cloud/opensre",
+  "Wangdev0/ebti",
   "XiaoYouChR/Ghost-Downloader-3",
   "ZhuLinsen/daily_stock_analysis",
   "ag-ui-protocol/ag-ui",
@@ -28,6 +29,7 @@
   "nexu-io/opengame",
   "obra/superpowers",
   "obsidianmd/obsidian-skills",
+  "openai/mcpfs",
   "openvinotoolkit/openvino",
   "pingdotgg/t3code",
   "readmet3xt-lab/foxhound",
@@ -40,5 +42,6 @@
   "unslothai/unsloth",
   "vercel-labs/agent-browser",
   "wrong-nebula/forma",
+  "yc-software/qm",
   "zhouxiaoka/autoclip"
 ]
