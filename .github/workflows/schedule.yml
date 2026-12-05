@@ -1,10 +1,6 @@
 name: GitHub Trending Repo Agent
 
 on:
-  schedule:
-    # Off-peak minute (17) har 4 ghante mein (UTC: 00:17, 04:17, 08:17, 12:17, 16:17, 20:17)
-    # IST mein lagbhag: 5:47 AM, 9:47 AM, 1:47 PM, 5:47 PM, 9:47 PM, 1:47 AM
-    - cron: '17 0,4,8,12,16,20 * * *'
   workflow_dispatch:
 
 concurrency:
