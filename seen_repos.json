@@ -7,6 +7,7 @@
   "QuixiAI/nvdriver",
   "Tracer-Cloud/opensre",
   "XiaoYouChR/Ghost-Downloader-3",
+  "ZhuLinsen/daily_stock_analysis",
   "ag-ui-protocol/ag-ui",
   "alesha-pro/llm.asm",
   "backnotprop/plannotator",
@@ -31,8 +32,10 @@
   "stablyai/orca",
   "thesysdev/openui",
   "toeverything/AFFiNE",
+  "tradermonty/claude-trading-skills",
   "trustno1-coder/VIctory-NVIDIA",
   "unslothai/unsloth",
+  "vercel-labs/agent-browser",
   "wrong-nebula/forma",
   "zhouxiaoka/autoclip"
 ]
