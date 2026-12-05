@@ -3,6 +3,7 @@
   "HKUDS/CLI-Anything",
   "Infisical/infisical",
   "NVIDIA/auto-ontology",
+  "Niko1221/Strata",
   "QuixiAI/nvdriver",
   "Tracer-Cloud/opensre",
   "XiaoYouChR/Ghost-Downloader-3",
@@ -28,8 +29,10 @@
   "readmet3xt-lab/foxhound",
   "sherlock-project/sherlock",
   "stablyai/orca",
+  "thesysdev/openui",
   "toeverything/AFFiNE",
   "trustno1-coder/VIctory-NVIDIA",
+  "unslothai/unsloth",
   "wrong-nebula/forma",
   "zhouxiaoka/autoclip"
 ]
