@@ -1,43 +1,41 @@
-# Har run mein kitni best repos email karni hain
 report_count: 3
+candidate_pool_size: 12
 
-# AI Judge kitni fast-trending repos mein se best chunega
-candidate_pool_size: 15
+# Strict quality filters (sirf strong & active repos pass hongi)
+min_stars: 500
+min_forks: 40
+min_watchers: 15
+min_contributors: 3
+max_inactive_days: 30
 
-# Kam se kam kitne total stars hone chahiye
-min_stars: 100
-
-# Sirf real programming code wali repos aayengi (notes/docs-only skip hongi)
 require_real_code: true
-
-# Kisi aur repo ke forks skip honge
 skip_forks: true
 
-# Tumhare main interests (inhi ke hisaab se AI Judge score dega)
 interests:
-  - "AI & Machine Learning"
-  - "AI Agents & LLMs"
-  - "Python Tools & Automation"
-  - "Developer Productivity & CLI Tools"
-  - "Web Development"
+  - AI & Machine Learning
+  - AI Agents & LLMs
+  - Python Tools & Automation
+  - Developer Productivity & CLI Tools
+  - Web Development
 
-# Preferred programming languages (extra priority milegi)
 preferred_languages:
-  - "Python"
-  - "TypeScript"
-  - "JavaScript"
-  - "C++"
-  - "Rust"
+  - Python
+  - TypeScript
+  - JavaScript
+  - C++
+  - Rust
+  - Go
 
-# Aisi repos automatically skip ho jayengi
 exclude_keywords:
-  - "awesome-"
-  - "roadmap"
-  - "interview-questions"
-  - "free-programming-books"
-  - "cheatsheet"
-  - "system-design-primer"
-  - "curated-list"
+  - awesome-
+  - roadmap
+  - interview-questions
+  - free-programming-books
+  - cheatsheet
+  - system-design-primer
+  - curated-list
+  - course
+  - tutorial
+  - collection
 
-# Report ki language (Hinglish / English)
-report_language: "Hinglish"
+report_language: Hinglish
