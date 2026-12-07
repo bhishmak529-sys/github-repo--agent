@@ -19,11 +19,18 @@ load_dotenv()
 IST = timezone(timedelta(hours=5, minutes=30))
 CONFIG_FILE = "config.yaml"
 SEEN_FILE = "seen_repos.json"
+DOCS_DIR = "docs"
+DOCS_DATA_FILE = os.path.join(DOCS_DIR, "data.json")
+MAX_WEB_ARCHIVE = 150
 
 DEFAULT_CONFIG = {
     "report_count": 3,
-    "candidate_pool_size": 15,
-    "min_stars": 100,
+    "candidate_pool_size": 12,
+    "min_stars": 500,
+    "min_forks": 40,
+    "min_watchers": 15,
+    "min_contributors": 3,
+    "max_inactive_days": 30,
     "require_real_code": True,
     "skip_forks": True,
     "interests": [
@@ -33,7 +40,7 @@ DEFAULT_CONFIG = {
         "Developer Productivity & CLI Tools",
         "Web Development",
     ],
-    "preferred_languages": ["Python", "TypeScript", "JavaScript", "C++", "Rust"],
+    "preferred_languages": ["Python", "TypeScript", "JavaScript", "C++", "Rust", "Go"],
     "exclude_keywords": [
         "awesome-",
         "roadmap",
@@ -42,6 +49,9 @@ DEFAULT_CONFIG = {
         "cheatsheet",
         "system-design-primer",
         "curated-list",
+        "course",
+        "tutorial",
+        "collection",
     ],
     "report_language": "Hinglish",
 }
@@ -79,7 +89,7 @@ GITHUB_TOKEN = clean_secret("GITHUB_TOKEN")
 def load_config():
     config = dict(DEFAULT_CONFIG)
     if not os.path.exists(CONFIG_FILE):
-        print("⚠️ config.yaml nahi mili, default settings use kar raha hoon.")
+        print("⚠️ config.yaml nahi mili, default strict settings use kar raha hoon.")
         return config
     try:
         with open(CONFIG_FILE, "r", encoding="utf-8") as f:
@@ -90,8 +100,8 @@ def load_config():
                     config[key] = user_cfg[key]
         print(
             f"⚙️ Config loaded -> count={config['report_count']}, "
-            f"pool={config['candidate_pool_size']}, min_stars={config['min_stars']}, "
-            f"real_code_only={config['require_real_code']}"
+            f"stars>={config['min_stars']}, forks>={config['min_forks']}, "
+            f"watchers>={config['min_watchers']}, contribs>={config['min_contributors']}"
         )
     except Exception as e:
         print(f"⚠️ config.yaml read error ({e}), default settings use kar raha hoon.")
@@ -130,7 +140,7 @@ def github_headers(raw=False):
         "Accept": "application/vnd.github.v3.raw"
         if raw
         else "application/vnd.github.v3+json",
-        "User-Agent": "GitHubTrendingAgent/5.1",
+        "User-Agent": "GitHubTrendingAgent/6.0",
     }
     if GITHUB_TOKEN:
         headers["Authorization"] = f"token {GITHUB_TOKEN}"
@@ -157,20 +167,55 @@ def repo_age_days(iso_str):
         return 9999
 
 
+def get_contributors_count_int(owner, repo):
+    for query in ("per_page=1&anon=true", "per_page=1"):
+        url = f"https://api.github.com/repos/{owner}/{repo}/contributors?{query}"
+        try:
+            res = requests.get(url, headers=github_headers(), timeout=15)
+            if res.status_code == 200:
+                link = res.headers.get("Link", "")
+                match = re.search(r'[?&]page=(\d+)>;\s*rel="last"', link)
+                if match:
+                    return int(match.group(1))
+                data = res.json()
+                if isinstance(data, list):
+                    return len(data)
+            elif res.status_code == 204:
+                return 0
+        except Exception:
+            pass
+    return 0
+
+
 def is_valid_candidate(repo, config, relaxed=False):
     if repo.get("archived") or repo.get("disabled"):
         return False, "archived/disabled"
     if config.get("skip_forks", True) and repo.get("fork"):
         return False, "fork"
 
-    min_stars = 20 if relaxed else int(config["min_stars"])
-    if repo.get("stargazers_count", 0) < min_stars:
-        return False, "low stars"
+    min_stars = max(int(config["min_stars"]) // 2, 250) if relaxed else int(config["min_stars"])
+    min_forks = max(int(config["min_forks"]) // 2, 20) if relaxed else int(config["min_forks"])
+    min_watchers = max(int(config["min_watchers"]) // 2, 8) if relaxed else int(config["min_watchers"])
+    max_inactive = int(config["max_inactive_days"]) * 2 if relaxed else int(config["max_inactive_days"])
+
+    stars = repo.get("stargazers_count", 0)
+    forks = repo.get("forks_count", 0)
+    watchers = repo.get("subscribers_count")
+
+    if stars < min_stars:
+        return False, f"low stars ({stars} < {min_stars})"
+    if forks < min_forks:
+        return False, f"low forks ({forks} < {min_forks})"
+    if watchers is not None and watchers < min_watchers:
+        return False, f"low watchers ({watchers} < {min_watchers})"
+
+    pushed_days = repo_age_days(repo.get("pushed_at"))
+    if pushed_days > max_inactive:
+        return False, f"inactive ({pushed_days}d ago)"
 
     primary_lang = (repo.get("language") or "").strip().lower()
     if (
-        not relaxed
-        and config.get("require_real_code", True)
+        config.get("require_real_code", True)
         and primary_lang in ("", "markdown", "tex", "text")
     ):
         return False, "no real code language"
@@ -189,13 +234,14 @@ def is_valid_candidate(repo, config, relaxed=False):
     return True, "ok"
 
 
-def scrape_fast_trending(since="daily"):
-    url = f"https://github.com/trending?since={since}"
-    headers = {"User-Agent": "Mozilla/5.0 (compatible; GitHubTrendingAgent/5.1)"}
+def scrape_fast_trending(since="daily", language=""):
+    lang_path = f"/{language}" if language else ""
+    url = f"https://github.com/trending{lang_path}?since={since}"
+    headers = {"User-Agent": "Mozilla/5.0 (compatible; GitHubTrendingAgent/6.0)"}
     try:
         res = requests.get(url, headers=headers, timeout=20)
         if res.status_code != 200:
-            print(f"⚠️ Trending page ({since}) HTTP {res.status_code}")
+            print(f"⚠️ Trending page ({language or 'all'}/{since}) HTTP {res.status_code}")
             return []
 
         articles = re.findall(
@@ -238,7 +284,7 @@ def scrape_fast_trending(since="daily"):
         results.sort(key=lambda item: item["stars_gained"], reverse=True)
         return results
     except Exception as e:
-        print(f"⚠️ GitHub Trending ({since}) fetch error: {e}")
+        print(f"⚠️ GitHub Trending ({language or 'all'}/{since}) fetch error: {e}")
         return []
 
 
@@ -254,14 +300,51 @@ def get_repo_details(full_name):
     return None
 
 
-def search_github_repos(query, seen_repos, seen_names, config, velocity_label, limit_needed, max_pages=2, relaxed=False):
+def compute_quality_rank(repo):
+    stars = repo.get("stargazers_count", 0)
+    forks = repo.get("forks_count", 0)
+    watchers = repo.get("subscribers_count", 0)
+    contribs = repo.get("_contributors_int", 0)
+    gained = repo.get("_stars_gained", 0)
+    return (
+        min(gained, 5000) * 2.5
+        + min(stars, 50000) * 0.12
+        + min(forks, 10000) * 0.6
+        + min(watchers, 2000) * 3.0
+        + min(contribs, 300) * 10.0
+    )
+
+
+def validate_and_attach_metrics(details, config, velocity_label, stars_gained, relaxed=False):
+    ok, reason = is_valid_candidate(details, config, relaxed=relaxed)
+    if not ok:
+        print(f"🚫 Skipped {details.get('full_name')} ({reason})")
+        return None
+
+    owner = details["owner"]["login"]
+    name = details["name"]
+    contribs = get_contributors_count_int(owner, name)
+    min_contribs = max(int(config["min_contributors"]) - 1, 2) if relaxed else int(config["min_contributors"])
+    if contribs < min_contribs:
+        print(f"🚫 Skipped {details['full_name']} (low contributors: {contribs} < {min_contribs})")
+        return None
+
+    details["_contributors_int"] = contribs
+    details["_watchers_int"] = details.get("subscribers_count", 0)
+    details["_stars_gained"] = stars_gained
+    details["_velocity"] = velocity_label
+    details["_quality_rank"] = compute_quality_rank(details)
+    return details
+
+
+def search_high_quality_repos(query, seen_repos, seen_names, config, velocity_label, limit_needed, max_pages=2, relaxed=False):
     found = []
     for page in range(1, max_pages + 1):
         params = {
             "q": query,
             "sort": "stars",
             "order": "desc",
-            "per_page": 30,
+            "per_page": 25,
             "page": page,
         }
         try:
@@ -279,19 +362,28 @@ def search_github_repos(query, seen_repos, seen_names, config, velocity_label, l
             if not items:
                 break
 
-            for repo in items:
-                full_name = repo.get("full_name")
+            for item in items:
+                full_name = item.get("full_name")
                 if not full_name or full_name in seen_repos or full_name in seen_names:
                     continue
-                ok, _ = is_valid_candidate(repo, config, relaxed=relaxed)
-                if not ok:
-                    continue
-                repo["_stars_gained"] = repo.get("stargazers_count", 0)
-                repo["_velocity"] = velocity_label
-                found.append(repo)
+
                 seen_names.add(full_name)
-                if len(found) >= limit_needed:
-                    return found
+                # Fetch full details so subscribers_count (real watchers) is accurate
+                details = get_repo_details(full_name)
+                if not details:
+                    continue
+
+                validated = validate_and_attach_metrics(
+                    details,
+                    config,
+                    velocity_label=velocity_label,
+                    stars_gained=min(details.get("stargazers_count", 0) // 10, 500),
+                    relaxed=relaxed,
+                )
+                if validated:
+                    found.append(validated)
+                    if len(found) >= limit_needed:
+                        return found
         except Exception as e:
             print(f"⚠️ Search API error (page {page}): {e}")
             break
@@ -300,97 +392,84 @@ def search_github_repos(query, seen_repos, seen_names, config, velocity_label, l
 
 def get_candidate_repos(seen_repos, config):
     target_count = int(config["report_count"])
-    pool_size = max(int(config["candidate_pool_size"]), target_count + 2)
-    min_stars = int(config["min_stars"])
+    pool_size = max(int(config["candidate_pool_size"]), target_count + 3)
 
     candidates = []
     seen_names = set()
 
-    # Layer 1-3: Official GitHub Trending (Daily -> Weekly -> Monthly)
-    period_labels = {
-        "daily": "today",
-        "weekly": "this week",
-        "monthly": "this month",
-    }
-    for period in ("daily", "weekly", "monthly"):
-        label = period_labels[period]
-        print(f"🚀 Fastest {period} trending repos scan kar raha hoon...")
-        scraped = scrape_fast_trending(since=period)
+    trending_sources = [
+        ("daily", "", "today"),
+        ("weekly", "", "this week"),
+        ("daily", "python", "today (Python)"),
+        ("daily", "typescript", "today (TypeScript)"),
+        ("monthly", "", "this month"),
+    ]
+
+    for period, lang, label in trending_sources:
+        if len(candidates) >= pool_size:
+            break
+        tag = f"{lang or 'all'}/{period}"
+        print(f"🚀 Official GitHub Trending ({tag}) scan kar raha hoon...")
+        scraped = scrape_fast_trending(since=period, language=lang)
 
         for item in scraped:
             full_name = item["full_name"]
             if full_name in seen_repos or full_name in seen_names:
                 continue
+            seen_names.add(full_name)
 
             details = get_repo_details(full_name)
             if not details:
                 continue
 
-            ok, reason = is_valid_candidate(details, config)
-            if not ok:
-                print(f"🚫 Skipped {full_name} ({reason})")
-                continue
-
             gained = item["stars_gained"]
-            details["_stars_gained"] = gained
-            details["_velocity"] = (
+            vel_text = (
                 f"🔥 +{gained:,} stars {label}"
                 if gained > 0
                 else f"🔥 Trending {period.capitalize()}"
             )
-            candidates.append(details)
-            seen_names.add(full_name)
+            validated = validate_and_attach_metrics(
+                details, config, velocity_label=vel_text, stars_gained=gained, relaxed=False
+            )
+            if validated:
+                candidates.append(validated)
+                if len(candidates) >= pool_size:
+                    break
 
-            if len(candidates) >= pool_size:
-                return candidates
-
-    # Layer 4: Last 7 days ki fastest-growing viral new repos
+    # High-bar Search Fallbacks (sirf strong repos)
     if len(candidates) < pool_size:
-        print("⚡ Fallback Layer 4: Last 7 days ki viral new repos search kar raha hoon...")
-        last_7_days = (datetime.now(timezone.utc) - timedelta(days=7)).strftime("%Y-%m-%d")
-        added = search_github_repos(
-            query=f"created:>{last_7_days} stars:>={min_stars}",
+        print("⚡ Fallback 1: Last 30 days ki breakout high-star repos search kar raha hoon...")
+        last_30_days = (datetime.now(timezone.utc) - timedelta(days=30)).strftime("%Y-%m-%d")
+        added = search_high_quality_repos(
+            query=f"created:>{last_30_days} stars:>={max(int(config['min_stars']), 800)} forks:>={int(config['min_forks'])}",
             seen_repos=seen_repos,
             seen_names=seen_names,
             config=config,
-            velocity_label="⚡ Viral New Repo (Last 7 Days)",
+            velocity_label="⚡ Breakout Repo (Last 30 Days)",
             limit_needed=pool_size - len(candidates),
             max_pages=2,
+            relaxed=False,
         )
         candidates.extend(added)
 
-    # Layer 5: Last 30 days mein bani popular repos + active repos (paginated, taaki pool kabhi khali na ho)
-    if len(candidates) < pool_size:
-        print("⭐ Fallback Layer 5: Last 30 days ki top growing repos search kar raha hoon...")
-        last_30_days = (datetime.now(timezone.utc) - timedelta(days=30)).strftime("%Y-%m-%d")
-        added = search_github_repos(
-            query=f"created:>{last_30_days} stars:>={min_stars}",
+    if len(candidates) < target_count:
+        print("⭐ Fallback 2: Actively maintained high-star repos (1,500+ stars) search kar raha hoon...")
+        last_14_days = (datetime.now(timezone.utc) - timedelta(days=14)).strftime("%Y-%m-%d")
+        added = search_high_quality_repos(
+            query=f"pushed:>{last_14_days} stars:>=1500 forks:>=150",
             seen_repos=seen_repos,
             seen_names=seen_names,
             config=config,
-            velocity_label="⭐ Fast-Growing Repo (Last 30 Days)",
+            velocity_label="⭐ High-Star Actively Maintained Repo",
             limit_needed=pool_size - len(candidates),
             max_pages=3,
-        )
-        candidates.extend(added)
-
-    # Layer 6: Emergency fallback (active repos pushed in last 7 days)
-    if len(candidates) < target_count:
-        print("🛟 Emergency Fallback Layer 6: Recently active high-star repos search kar raha hoon...")
-        last_7_days = (datetime.now(timezone.utc) - timedelta(days=7)).strftime("%Y-%m-%d")
-        added = search_github_repos(
-            query=f"pushed:>{last_7_days} stars:>=500",
-            seen_repos=seen_repos,
-            seen_names=seen_names,
-            config=config,
-            velocity_label="🔥 Actively Maintained Trending Repo",
-            limit_needed=pool_size - len(candidates),
-            max_pages=4,
             relaxed=True,
         )
         candidates.extend(added)
 
-    return candidates
+    # Sort best momentum + engagement repos to the top
+    candidates.sort(key=lambda r: r.get("_quality_rank", 0), reverse=True)
+    return candidates[:pool_size]
 
 
 def get_gemini_models():
@@ -500,14 +579,19 @@ def local_fallback_judge(candidates, config):
         lang = (repo.get("language") or "").lower()
 
         matches = sum(1 for tok in interests_tokens if tok in text)
-        lang_bonus = 2 if lang in pref_langs else 0
-        vel_bonus = min(repo.get("_stars_gained", 0) / 500.0, 3.0)
-        license_bonus = 0.5 if repo.get("license") else 0.0
-        score = min(5.8 + matches * 0.7 + lang_bonus * 0.5 + vel_bonus * 0.5 + license_bonus, 9.5)
+        lang_bonus = 1.0 if lang in pref_langs else 0.0
+        vel_bonus = min(repo.get("_stars_gained", 0) / 400.0, 2.0)
+        contrib_bonus = min(repo.get("_contributors_int", 0) / 25.0, 1.5)
+        watch_bonus = min(repo.get("_watchers_int", 0) / 50.0, 1.0)
+        score = min(6.2 + matches * 0.4 + lang_bonus + vel_bonus + contrib_bonus + watch_bonus, 9.6)
 
         repo["_judge_score"] = f"{score:.1f}/10"
         repo["_matched_interest"] = repo.get("language") or "Trending Tech"
-        repo["_judge_verdict"] = "Strong star velocity, valid codebase aur tumhare interests/languages match ke basis par select hui."
+        repo["_judge_verdict"] = (
+            f"Strong community traction ({repo.get('stargazers_count', 0):,} stars, "
+            f"{repo.get('_watchers_int', 0):,} watchers, {repo.get('_contributors_int', 0):,} contributors) "
+            "aur tumhare tech stack match ke basis par select hui."
+        )
         scored.append((score, repo))
 
     scored.sort(key=lambda x: x[0], reverse=True)
@@ -520,10 +604,10 @@ def judge_candidates(candidates, config, models):
         for repo in candidates:
             repo["_judge_score"] = "8.5/10"
             repo["_matched_interest"] = repo.get("language") or "Fast Trending"
-            repo["_judge_verdict"] = "Strict pre-filter pass karke top candidate pool mein qualify hui."
+            repo["_judge_verdict"] = "Strict star, watcher aur contributor filters pass karke qualify hui."
         return candidates
 
-    print(f"🧠 Stage 1: AI Judge {len(candidates)} verified code repos ko evaluate kar raha hoon...")
+    print(f"🧠 Stage 1: AI Judge {len(candidates)} verified high-traction repos ko evaluate kar raha hoon...")
 
     compact_list = []
     candidate_map = {}
@@ -531,26 +615,29 @@ def judge_candidates(candidates, config, models):
         candidate_map[r["full_name"].lower()] = r
         stars = max(r.get("stargazers_count", 0), 1)
         forks = r.get("forks_count", 0)
+        watchers = r.get("_watchers_int", 0)
+        contribs = r.get("_contributors_int", 0)
         fork_ratio = (forks / stars) * 100
         lic = (r.get("license") or {}).get("spdx_id") or "None"
         age = repo_age_days(r.get("created_at"))
         compact_list.append(
             f"{idx}. {r['full_name']} | {r['_velocity']} | Stars: {stars:,} | Forks: {forks:,} ({fork_ratio:.1f}%) | "
-            f"Issues: {r.get('open_issues_count', 0)} | Age: {age}d | License: {lic} | "
-            f"Lang: {r.get('language') or 'N/A'} | Topics: {', '.join((r.get('topics') or [])[:6]) or 'None'} | "
+            f"Watchers: {watchers:,} | Contributors: {contribs:,} | Issues: {r.get('open_issues_count', 0)} | "
+            f"Age: {age}d | License: {lic} | Lang: {r.get('language') or 'N/A'} | "
+            f"Topics: {', '.join((r.get('topics') or [])[:6]) or 'None'} | "
             f"Desc: {(r.get('description') or 'N/A')[:220]}"
         )
 
     lang_pref = config.get("report_language") or "Hinglish"
     prompt = (
-        f"Tum ek strict Principal Software Engineer aur Tech Judge ho. Neeche {len(candidates)} fast-trending GitHub repositories hain.\n\n"
+        f"Tum ek strict Principal Software Engineer aur Tech Judge ho. Neeche {len(candidates)} verified GitHub repositories hain.\n\n"
         f"USER INTERESTS: {', '.join(config.get('interests') or [])}\n"
         f"PREFERRED LANGUAGES: {', '.join(config.get('preferred_languages') or [])}\n\n"
         f"EVALUATION CRITERIA:\n"
-        f"1. Real engineering substance (production tools, AI frameworks, libraries, agents) > pure hype/wrappers.\n"
-        f"2. High relevance to User Interests & Preferred Languages.\n"
-        f"3. Healthy signals: active momentum, clear technical description, open-source license, good fork/engagement ratio.\n"
-        f"4. Reject vague, clickbait, or purely promotional repos.\n\n"
+        f"1. Real trending momentum (strong stars gained + high total stars, watchers, forks, and multiple active contributors).\n"
+        f"2. Serious engineering substance (production tools, AI frameworks, libraries, developer infrastructure) > hype/wrappers/toys.\n"
+        f"3. High relevance to User Interests & Preferred Languages.\n"
+        f"4. Reject shallow, promotional, or low-engagement projects.\n\n"
         f"Sirf ek valid JSON array return karo (highest score first) with EXACT {target_count} items:\n"
         "[\n"
         "  {\n"
@@ -591,7 +678,7 @@ def judge_candidates(candidates, config, models):
                     score_str = str(raw_score)
                 repo["_judge_score"] = score_str
                 repo["_matched_interest"] = str(item.get("matched_interest") or repo.get("language") or "Top Pick").strip()
-                repo["_judge_verdict"] = str(item.get("judge_verdict") or "High engineering value aur strong trend momentum.").strip()
+                repo["_judge_verdict"] = str(item.get("judge_verdict") or "Strong community traction aur engineering depth.").strip()
                 winners.append(repo)
                 chosen_keys.add(key)
                 if len(winners) == target_count:
@@ -609,26 +696,6 @@ def judge_candidates(candidates, config, models):
                 break
 
     return winners
-
-
-def get_contributors_count(owner, repo):
-    for query in ("per_page=1&anon=true", "per_page=1"):
-        url = f"https://api.github.com/repos/{owner}/{repo}/contributors?{query}"
-        try:
-            res = requests.get(url, headers=github_headers(), timeout=15)
-            if res.status_code == 200:
-                link = res.headers.get("Link", "")
-                match = re.search(r'[?&]page=(\d+)>;\s*rel="last"', link)
-                if match:
-                    return f"{int(match.group(1)):,}"
-                data = res.json()
-                if isinstance(data, list):
-                    return f"{len(data):,}"
-            elif res.status_code == 204:
-                return "0"
-        except Exception:
-            pass
-    return "N/A"
 
 
 def get_languages_breakdown(owner, repo, fallback_lang):
@@ -792,6 +859,11 @@ def enrich_repo(repo):
     recent_commits = get_recent_commits(owner, name)
     health_badge = compute_engineering_health(repo, top_items, manifest_files, latest_release)
 
+    contribs_int = repo.get("_contributors_int")
+    if contribs_int is None:
+        contribs_int = get_contributors_count_int(owner, name)
+    watchers_int = repo.get("_watchers_int", repo.get("subscribers_count", 0))
+
     return {
         "full_name": repo["full_name"],
         "repo_name": name,
@@ -809,8 +881,9 @@ def enrich_repo(repo):
         "recent_commits": recent_commits,
         "stars": f"{repo.get('stargazers_count', 0):,}",
         "forks": f"{repo.get('forks_count', 0):,}",
+        "watchers": f"{watchers_int:,}",
         "open_issues": f"{repo.get('open_issues_count', 0):,}",
-        "contributors": get_contributors_count(owner, name),
+        "contributors": f"{contribs_int:,}" if contribs_int else "N/A",
         "primary_language": repo.get("language") or "N/A",
         "languages_breakdown": get_languages_breakdown(owner, name, repo.get("language")),
         "license": license_info.get("spdx_id") or license_info.get("name") or "No License",
@@ -840,7 +913,7 @@ def generate_ai_analysis(enriched_repos, config, models):
             f"### Repo {idx}\n"
             f"full_name: {r['full_name']}\n"
             f"velocity: {r['velocity']} | judge_score: {r['judge_score']} | health: {r['health_badge']}\n"
-            f"stars: {r['stars']} | forks: {r['forks']} | contributors: {r['contributors']} | open_issues: {r['open_issues']}\n"
+            f"stars: {r['stars']} | forks: {r['forks']} | watchers: {r['watchers']} | contributors: {r['contributors']} | open_issues: {r['open_issues']}\n"
             f"languages: {r['languages_breakdown']} | release: {r['latest_release']}\n"
             f"license: {r['license']} | created: {r['created_at']} | updated: {r['updated_at']}\n"
             f"topics: {', '.join(r['topics']) or 'None'}\n"
@@ -908,7 +981,7 @@ def md_to_html(text):
 def build_email_content(enriched_repos, analysis_map, ai_note, now_ist, scanned_count):
     plain_lines = [
         f"🎯 Precision GitHub Trending Radar ({now_ist})",
-        f"Scanned {scanned_count} verified code repos -> Picked Top {len(enriched_repos)}",
+        f"Verified {scanned_count} high-traction repos -> Picked Top {len(enriched_repos)}",
         "=" * 58,
         "",
     ]
@@ -936,7 +1009,7 @@ def build_email_content(enriched_repos, analysis_map, ai_note, now_ist, scanned_
                 f"Health Check: {r['health_badge']}",
                 f"Judge Verdict: {r['judge_verdict']}",
                 f"URL: {r['html_url']}",
-                f"Stars: {r['stars']} | Forks: {r['forks']} | Contributors: {r['contributors']} | Issues: {r['open_issues']}",
+                f"Stars: {r['stars']} | Forks: {r['forks']} | Watchers: {r['watchers']} | Contributors: {r['contributors']} | Issues: {r['open_issues']}",
                 f"Languages: {r['languages_breakdown']} | Release: {r['latest_release']} | License: {r['license']}",
                 f"Manifest Files: {r['manifest_files']} | Difficulty: {difficulty}",
                 f"\nIss Code Se Kya Hoga:\n{what_it_does}",
@@ -998,11 +1071,11 @@ def build_email_content(enriched_repos, analysis_map, ai_note, now_ist, scanned_
           <table width="100%" cellpadding="8" cellspacing="0" style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:8px;margin-bottom:14px;font-size:13px;border-collapse:collapse;">
             <tr>
               <td style="border-bottom:1px solid #e5e7eb;width:33%;"><strong>⭐ Stars:</strong> {html.escape(r["stars"])}</td>
-              <td style="border-bottom:1px solid #e5e7eb;width:33%;"><strong>👥 Contributors:</strong> {html.escape(r["contributors"])}</td>
+              <td style="border-bottom:1px solid #e5e7eb;width:33%;"><strong>👀 Watchers:</strong> {html.escape(r["watchers"])}</td>
               <td style="border-bottom:1px solid #e5e7eb;width:34%;"><strong>🍴 Forks:</strong> {html.escape(r["forks"])}</td>
             </tr>
             <tr>
-              <td style="border-bottom:1px solid #e5e7eb;"><strong>🐞 Open Issues:</strong> {html.escape(r["open_issues"])}</td>
+              <td style="border-bottom:1px solid #e5e7eb;"><strong>👥 Contributors:</strong> {html.escape(r["contributors"])}</td>
               <td style="border-bottom:1px solid #e5e7eb;"><strong>⚖️ License:</strong> {html.escape(r["license"])}</td>
               <td style="border-bottom:1px solid #e5e7eb;"><strong>🏷️ Release:</strong> {html.escape(r["latest_release"])}</td>
             </tr>
@@ -1010,7 +1083,7 @@ def build_email_content(enriched_repos, analysis_map, ai_note, now_ist, scanned_
               <td colspan="3" style="border-bottom:1px solid #e5e7eb;"><strong>💻 Languages:</strong> {html.escape(r["languages_breakdown"])}</td>
             </tr>
             <tr>
-              <td colspan="3"><strong>📦 Detected Manifests:</strong> {html.escape(r["manifest_files"])} &nbsp;|&nbsp; <strong>📅 Created:</strong> {html.escape(r["created_at"])} &nbsp;|&nbsp; <strong>🕒 Updated:</strong> {html.escape(r["updated_at"])}</td>
+              <td colspan="3"><strong>🐞 Issues:</strong> {html.escape(r["open_issues"])} &nbsp;|&nbsp; <strong>📦 Manifests:</strong> {html.escape(r["manifest_files"])} &nbsp;|&nbsp; <strong>🕒 Updated:</strong> {html.escape(r["updated_at"])}</td>
             </tr>
           </table>
 
@@ -1060,7 +1133,7 @@ def build_email_content(enriched_repos, analysis_map, ai_note, now_ist, scanned_
           <div style="background:linear-gradient(135deg,#0f172a,#1e3a8a);color:#ffffff;padding:24px;border-radius:12px;margin-bottom:22px;">
             <h1 style="margin:0 0 6px 0;font-size:22px;">🎯 Precision GitHub Trending Radar</h1>
             <p style="margin:0;font-size:13px;color:#dbeafe;">
-              Verified {scanned_count} real code repos → AI Judge picked Top {len(enriched_repos)} • {html.escape(now_ist)}
+              Verified {scanned_count} high-traction repos → AI Judge picked Top {len(enriched_repos)} • {html.escape(now_ist)}
             </p>
           </div>
 
@@ -1068,7 +1141,7 @@ def build_email_content(enriched_repos, analysis_map, ai_note, now_ist, scanned_
           {"".join(cards_html)}
 
           <p style="text-align:center;font-size:12px;color:#6b7280;margin-top:12px;">
-            Grounded in actual manifests, commits &amp; cleaned README • Automated via GitHub Actions
+            Live Dashboard: <a href="https://bhishmak529-sys.github.io/github-repo--agent/" style="color:#1d4ed8;">bhishmak529-sys.github.io/github-repo--agent</a>
           </p>
         </div>
       </body>
@@ -1076,6 +1149,81 @@ def build_email_content(enriched_repos, analysis_map, ai_note, now_ist, scanned_
     """
 
     return "\n".join(plain_lines), full_html
+
+
+def update_website_data(enriched_repos, analysis_map, now_ist):
+    os.makedirs(DOCS_DIR, exist_ok=True)
+    existing_repos = []
+    if os.path.exists(DOCS_DATA_FILE):
+        try:
+            with open(DOCS_DATA_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                if isinstance(data, dict) and isinstance(data.get("repos"), list):
+                    existing_repos = data["repos"]
+        except Exception as e:
+            print(f"⚠️ Existing docs/data.json read error ({e}), naya archive bana raha hoon.")
+
+    new_entries = []
+    for r in enriched_repos:
+        ai = analysis_map.get(r["full_name"].lower(), {})
+        new_entries.append(
+            {
+                "full_name": r["full_name"],
+                "repo_name": r["repo_name"],
+                "html_url": r["html_url"],
+                "homepage": r["homepage"],
+                "description": r["description"],
+                "velocity": r["velocity"],
+                "judge_score": r["judge_score"],
+                "matched_interest": r["matched_interest"],
+                "judge_verdict": r["judge_verdict"],
+                "health_badge": r["health_badge"],
+                "latest_release": r["latest_release"],
+                "manifest_files": r["manifest_files"],
+                "stars": r["stars"],
+                "forks": r["forks"],
+                "watchers": r["watchers"],
+                "open_issues": r["open_issues"],
+                "contributors": r["contributors"],
+                "primary_language": r["primary_language"],
+                "languages_breakdown": r["languages_breakdown"],
+                "license": r["license"],
+                "topics": r["topics"],
+                "discovered_at": now_ist,
+                "what_it_does": normalize_field(ai.get("what_it_does"), r["description"]),
+                "why_trending_and_activity": normalize_field(
+                    ai.get("why_trending_and_activity"),
+                    f"Recent commits:\n{r['recent_commits']}",
+                ),
+                "verified_tech_stack": normalize_field(
+                    ai.get("verified_tech_stack"),
+                    f"Languages: {r['languages_breakdown']} | Manifests: {r['manifest_files']}",
+                ),
+                "difficulty_level": normalize_field(ai.get("difficulty_level"), "Intermediate"),
+                "pros_and_cons": normalize_field(ai.get("pros_and_cons"), "Details README mein dekhein."),
+                "use_case_and_idea": normalize_field(
+                    ai.get("use_case_and_idea"), "GitHub repo link par use cases check karein."
+                ),
+                "quick_start": normalize_field(ai.get("quick_start"), f"git clone {r['html_url']}.git"),
+            }
+        )
+
+    merged = []
+    seen_keys = set()
+    for item in new_entries + existing_repos:
+        key = str(item.get("full_name", "")).strip().lower()
+        if key and key not in seen_keys:
+            merged.append(item)
+            seen_keys.add(key)
+
+    payload = {
+        "last_updated": now_ist,
+        "total_repos": len(merged[:MAX_WEB_ARCHIVE]),
+        "repos": merged[:MAX_WEB_ARCHIVE],
+    }
+    with open(DOCS_DATA_FILE, "w", encoding="utf-8") as f:
+        json.dump(payload, f, indent=2, ensure_ascii=False)
+    print(f"🌐 Website data updated: {DOCS_DATA_FILE} ({payload['total_repos']} repos archived)")
 
 
 def send_email(subject, plain_body, html_body):
@@ -1134,11 +1282,11 @@ def run_agent():
     print(f"📚 Already seen repos count: {len(seen_repos)}")
 
     candidates = get_candidate_repos(seen_repos, config)
-    print(f"✅ Candidate pool ready: {len(candidates)} repos")
+    print(f"✅ High-traction candidate pool ready: {len(candidates)} repos")
 
     if not candidates:
         raise RuntimeError(
-            "Koi bhi candidate repo fetch nahi ho paayi! GitHub API rate limit ya network issue check karo."
+            "Koi bhi strict quality candidate repo nahi mili! config.yaml thresholds ya GitHub API check karo."
         )
 
     winners = judge_candidates(candidates, config, models)
@@ -1149,7 +1297,8 @@ def run_agent():
         full_name = repo["full_name"]
         print(
             f"🔎 ({index}/{len(winners)}) Inspecting manifests, commits & README: "
-            f"{full_name} (Judge: {repo.get('_judge_score')})..."
+            f"{full_name} (Judge: {repo.get('_judge_score')}, Stars: {repo.get('stargazers_count', 0):,}, "
+            f"Watchers: {repo.get('_watchers_int', 0):,}, Contribs: {repo.get('_contributors_int', 0):,})..."
         )
         enriched_repos.append(enrich_repo(repo))
 
@@ -1171,9 +1320,11 @@ def run_agent():
     print(f"📧 Sending email: {subject}")
     send_email(subject, plain_body, html_body)
 
+    update_website_data(enriched_repos, analysis_map, now_ist)
+
     seen_repos.update(r["full_name"] for r in enriched_repos)
     save_seen_repos(seen_repos)
-    print("✅ Done! Report sent aur seen_repos.json update ho gayi.")
+    print("✅ Done! Report sent, live website data updated aur seen_repos.json save ho gayi.")
 
 
 if __name__ == "__main__":
