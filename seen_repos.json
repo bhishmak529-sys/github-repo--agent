@@ -7,6 +7,7 @@
   "HKUDS/Game-Anything",
   "Infisical/infisical",
   "LadybirdBrowser/ladybird",
+  "ManimCommunity/manim",
   "NVIDIA/auto-ontology",
   "NebuSec/ArtexPot",
   "Niko1221/Strata",
@@ -62,10 +63,12 @@
   "toeverything/AFFiNE",
   "tradermonty/claude-trading-skills",
   "trustno1-coder/VIctory-NVIDIA",
+  "tt-a1i/archify",
   "unslothai/unsloth",
   "vercel-labs/agent-browser",
   "wrong-nebula/forma",
   "xikhar/pixelcore",
   "yc-software/qm",
+  "yt-dlp/yt-dlp",
   "zhouxiaoka/autoclip"
 ]
