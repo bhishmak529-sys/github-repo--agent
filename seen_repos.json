@@ -1,7 +1,9 @@
 [
   "ArnasDon/wacrm",
   "ChromeDevTools/chrome-devtools-mcp",
+  "DimitriFourny/vibeOS",
   "HKUDS/CLI-Anything",
+  "HKUDS/Game-Anything",
   "Infisical/infisical",
   "LadybirdBrowser/ladybird",
   "NVIDIA/auto-ontology",
@@ -25,6 +27,7 @@
   "google-labs-code/stitch-skills",
   "google/elephant-goldfish-model",
   "jingyaogong/minimind",
+  "jundot/omlx",
   "kajisho5/ffmpeg-skill",
   "kunkundi/crossdesk",
   "luka0x12/Lyra",
