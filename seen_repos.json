@@ -13,6 +13,7 @@
   "QuixiAI/nvdriver",
   "RinDig/icm-architect",
   "Tracer-Cloud/opensre",
+  "VRonGitHub/RustCord",
   "Wangdev0/ebti",
   "XiaoYouChR/Ghost-Downloader-3",
   "ZhuLinsen/daily_stock_analysis",
@@ -44,6 +45,7 @@
   "openvinotoolkit/openvino",
   "pingdotgg/t3code",
   "readmet3xt-lab/foxhound",
+  "sarvarbekabdupattoyev/dictator-win",
   "seeARMS/keystone",
   "sherlock-project/sherlock",
   "stablyai/orca",
@@ -54,6 +56,7 @@
   "unslothai/unsloth",
   "vercel-labs/agent-browser",
   "wrong-nebula/forma",
+  "xikhar/pixelcore",
   "yc-software/qm",
   "zhouxiaoka/autoclip"
 ]
