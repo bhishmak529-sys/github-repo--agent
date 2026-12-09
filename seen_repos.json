@@ -17,6 +17,7 @@
   "QuixiAI/nvdriver",
   "RinDig/icm-architect",
   "Stremio/stremio-web",
+  "TanStack/query",
   "TanStack/router",
   "TauricResearch/TradingAgents",
   "Tracer-Cloud/opensre",
@@ -39,6 +40,7 @@
   "every-app/open-seo",
   "firecrawl/firecrawl",
   "gary23w/f-ck_data_brokers",
+  "goharbor/harbor",
   "google-labs-code/design.md",
   "google-labs-code/stitch-skills",
   "google/elephant-goldfish-model",
@@ -94,5 +96,6 @@
   "yamadashy/repomix",
   "yc-software/qm",
   "yt-dlp/yt-dlp",
-  "zhouxiaoka/autoclip"
+  "zhouxiaoka/autoclip",
+  "zulip/zulip"
 ]
