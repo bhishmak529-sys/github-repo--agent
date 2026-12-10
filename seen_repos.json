@@ -37,6 +37,7 @@
   "ahmedkhaleel2004/gitdiagram",
   "alesha-pro/llm.asm",
   "andrewyng/openworker",
+  "anthropics/claude-code",
   "anthropics/skills",
   "apache/superset",
   "ayghri/i-have-adhd",
@@ -60,6 +61,7 @@
   "grafana/loki",
   "helm/helm",
   "hindsightai/hindsight",
+  "honojs/hono",
   "hummingbot/hummingbot",
   "jackwener/OpenCLI",
   "jamiepine/voicebox",
@@ -123,6 +125,7 @@
   "yamadashy/repomix",
   "yc-software/qm",
   "yt-dlp/yt-dlp",
+  "zed-industries/gpui",
   "zhouxiaoka/autoclip",
   "zulip/zulip"
 ]
