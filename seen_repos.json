@@ -1,6 +1,7 @@
 [
   "Alishahryar1/free-claude-code",
   "ArnasDon/wacrm",
+  "BaaRai/ARTEX",
   "BitterSecurity/Decepticon",
   "ChromeDevTools/chrome-devtools-mcp",
   "CursorTouch/Windows-MCP",
@@ -55,6 +56,7 @@
   "firecrawl/firecrawl",
   "gary23w/f-ck_data_brokers",
   "genspark-ai/genoffice",
+  "ggml-org/llama.cpp",
   "github/copilot-cli",
   "github/spec-kit",
   "goharbor/harbor",
@@ -78,6 +80,7 @@
   "langchain-ai/deepagents",
   "larpcity/larp",
   "laurent22/joplin",
+  "lemomo-ai/lemo-opuscar",
   "luka0x12/Lyra",
   "magnitudedev/magnitude",
   "makeplane/plane",
