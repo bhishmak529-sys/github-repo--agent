@@ -1,4 +1,5 @@
 [
+  "AlexsJones/llmfit",
   "Alishahryar1/free-claude-code",
   "Ar9av/obsidian-wiki",
   "ArnasDon/wacrm",
@@ -47,6 +48,7 @@
   "Tracer-Cloud/opensre",
   "Usagi-org/ai-goofish-monitor",
   "VRonGitHub/RustCord",
+  "VectifyAI/PageIndex",
   "Wangdev0/ebti",
   "XiaoYouChR/Ghost-Downloader-3",
   "ZhuLinsen/daily_stock_analysis",
@@ -89,6 +91,7 @@
   "goharbor/harbor",
   "google-labs-code/design.md",
   "google-labs-code/stitch-skills",
+  "google-research/timesfm",
   "google/elephant-goldfish-model",
   "grafana/loki",
   "helm/helm",
