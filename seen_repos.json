@@ -1,4 +1,5 @@
 [
+  "1jehuang/jcode",
   "51bodila/all-uncensored-ai",
   "AFK-surf/xnulinux",
   "AlexsJones/llmfit",
@@ -102,6 +103,7 @@
   "apache/superset",
   "apify/apify-mcp-server",
   "aquasecurity/trivy",
+  "assistant-ui/assistant-ui",
   "awslabs/aidlc-workflows",
   "ayghri/i-have-adhd",
   "azakhary/humanoit",
@@ -265,6 +267,7 @@
   "shadcn-ui/ui",
   "shanraisshan/claude-code-best-practice",
   "sherlock-project/sherlock",
+  "shy3130/tick-stock-panel",
   "simonlin1212/Vibe-Research",
   "skuza-oss/vodka",
   "stablyai/orca",
