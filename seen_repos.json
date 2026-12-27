@@ -39,6 +39,7 @@
   "Expensify/App",
   "Fission-AI/OpenSpec",
   "FlashML-org/FreeToken",
+  "FxEmbed/FxEmbed",
   "Genymobile/scrcpy",
   "Graphify-Labs/graphify",
   "HKUDS/CLI-Anything",
@@ -69,6 +70,7 @@
   "NVIDIA/auto-ontology",
   "NVIDIA/garak",
   "NVIDIA/physicsnemo",
+  "NVlabs/nanolize",
   "NebuSec/ArtexPot",
   "Niko1221/Strata",
   "NousResearch/hermes-agent",
@@ -416,6 +418,7 @@
   "yc-software/qm",
   "yikart/AiToEarn",
   "yt-dlp/yt-dlp",
+  "yzddmr6/onepluspad-2pro-macos",
   "zed-industries/gpui",
   "zhouxiaoka/autoclip",
   "zulip/zulip"
