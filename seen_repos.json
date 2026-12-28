@@ -1,4 +1,5 @@
 [
+  "0x0funky/agent-sprite-forge",
   "1jehuang/jcode",
   "4gray/iptvnator",
   "51bodila/all-uncensored-ai",
@@ -25,6 +26,7 @@
   "CodeWithCJ/SparkyFitness",
   "CodebuffAI/freebuff",
   "Comfy-Org/ComfyUI",
+  "Companion-Inc/feynman",
   "CopilotKit/OpenBot",
   "CursorTouch/Windows-MCP",
   "D4Vinci/Scrapling",
@@ -292,6 +294,7 @@
   "livekit/agents",
   "lobehub/lobehub",
   "luka0x12/Lyra",
+  "lusor-ai/lusor",
   "lymvista/DeskDive",
   "magnitudedev/magnitude",
   "makecindy/cindy",
