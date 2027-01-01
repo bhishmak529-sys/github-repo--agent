@@ -31,6 +31,7 @@
   "CopilotKit/OpenBot",
   "CursorTouch/Windows-MCP",
   "D4Vinci/Scrapling",
+  "DavidHDev/react-bits",
   "DeadInternetStudios/100x-engineer-skill",
   "DenisSergeevitch/ex-ussr-kinship-research",
   "DietrichGebert/ponytail",
@@ -425,6 +426,7 @@
   "solidjs/solid",
   "soxoj/maigret",
   "stablyai/orca",
+  "stanfordnlp/dspy",
   "supermemoryai/supermemory",
   "sveltejs/svelte",
   "tashfeenahmed/freellmapi",
@@ -476,6 +478,7 @@
   "yt-dlp/yt-dlp",
   "yzddmr6/onepluspad-2pro-macos",
   "zed-industries/gpui",
+  "zhayujie/CowAgent",
   "zhinea/tinydroid",
   "zhouxiaoka/autoclip",
   "zulip/zulip"
