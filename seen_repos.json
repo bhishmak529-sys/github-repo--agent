@@ -79,6 +79,7 @@
   "MiniMax-AI/minimax-code",
   "NVIDIA/Megatron-LM",
   "NVIDIA/NOCA",
+  "NVIDIA/SkillEvaluator",
   "NVIDIA/SkillSpector",
   "NVIDIA/TensorRT-LLM",
   "NVIDIA/auto-ontology",
